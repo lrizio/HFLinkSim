@@ -1,0 +1,21 @@
+{
+  "date": "2027-01",
+  "mode": "SSB",
+  "path": "short",
+  "a": {
+    "name": "Melbourne",
+    "lat": -37.81,
+    "lon": 144.96,
+    "power_w": 100,
+    "noise": "RURAL",
+    "antenna": {"type": "dipole", "design_mhz": 7.1, "height": 10, "tuner": "wide"}
+  },
+  "b": {
+    "name": "Perth",
+    "lat": -31.95,
+    "lon": 115.86,
+    "power_w": 100,
+    "noise": "RESIDENTIAL",
+    "antenna": "same"
+  }
+}
