@@ -19,12 +19,13 @@ from . import clock
 from .designer import Designer
 from .heatmap import Heatmap
 from .mapview import MapView, path_points
+from .raypath import RayPathPage
 from .report import write_report
 from .station_panel import StationPanel, combo, select
 from .theme import THEMES, is_light, px, set_scale, stylesheet, theme_by_name
 from .widgets import DeckButton, Fieldset, LedLabel
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 _EDGE = 5
 ALL_BANDS = [b for b in link.BANDS]
 EXAMPLE = APP_DIR / "examples" / "melbourne_perth.json"
@@ -122,7 +123,7 @@ class MainWindow(QWidget):
         self._outer.setContentsMargins(*(_EDGE,) * 4)
         set_scale(1.0)
         self.designers = (Designer(), Designer())     # kept across theme changes
-        self.page = 0                                 # 0 link, 1 antenna A, 2 antenna B
+        self.page = 0                                 # 0 link, 1 antenna A, 2 antenna B, 3 ray path
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1500, screen.width()), min(960, screen.height()))
         self.build_ui()
@@ -156,12 +157,13 @@ class MainWindow(QWidget):
         hb.addWidget(title)
         hb.addSpacing(px(12))
         self.page_keys = []
-        for i, text in enumerate(("LINK", "ANTENNA A", "ANTENNA B")):
+        for i, text in enumerate(("LINK", "ANTENNA A", "ANTENNA B", "RAY PATH")):
             k = DeckButton(t, text, led=True)
             k.setFixedSize(px(132), px(36))
             k.clicked.connect(lambda i=i: self.show_page(i))
             self.page_keys.append(k)
-            hb.addWidget(k)
+        for i in (0, 3, 1, 2):                        # RAY PATH sits next to LINK
+            hb.addWidget(self.page_keys[i])
         hb.addStretch(1)
         self.led = LedLabel(t, "Ready")
         self.led.lit = True
@@ -356,6 +358,9 @@ class MainWindow(QWidget):
             self.designer_labels.append(label)
             self.pages.addWidget(page)
 
+        self.ray = RayPathPage(t, self.show_direction)
+        self.pages.addWidget(self.ray)
+
         foot = QHBoxLayout()
         self.footer = QLabel("Predictions are monthly medians (ITU-R P.533), not the state of the band right now.")
         self.footer.setObjectName("footer")
@@ -402,6 +407,8 @@ class MainWindow(QWidget):
     def _apply_clock(self):
         c = self._clock()
         self.heat.set_clock(c)
+        if self.result:
+            self.ray.set_clock(c)
         self.map.hour_text = self._hour_text(c, self.map.hour)
         self.map.update()
 
@@ -416,13 +423,15 @@ class MainWindow(QWidget):
         self.map.end_pick()
         previous, self.page = self.page, i
         panels = (self.panel_a, self.panel_b)
-        if previous and previous != i:                      # leaving a designer: keep its power setting
+        if i != 3:
+            self.ray.stop()
+        if previous in (1, 2) and previous != i:                      # leaving a designer: keep its power setting
             panels[previous - 1].power.setValue(self.designers[previous - 1].inputs.power.value())
         b = self.panel_b
         if previous == 2 and i != 2 and b.same.isChecked() and self._b_differs():
             b.own_antenna = True                            # changed on B's page: B now has its own antenna
             b.same.setChecked(False)
-        if i:
+        if i in (1, 2):
             panel = panels[i - 1]
             if i == 2 and previous != 2 and b.same.isChecked():
                 self.designers[1].load(self.designers[0].snapshot())      # show what B is using
@@ -432,8 +441,10 @@ class MainWindow(QWidget):
         for n, k in enumerate(self.page_keys):
             k.set_state(active=n == i)
         self.check_stale()
-        if i == 0 and previous and self.antennas_changed():
+        if i in (0, 3) and previous in (1, 2) and self.antennas_changed():
             self.calculate()
+        if i == 3:
+            self.ray.replay()
 
     def _b_differs(self) -> bool:
         a, b = (d.snapshot() for d in self.designers)
@@ -670,12 +681,14 @@ class MainWindow(QWidget):
                     item = QTableWidgetItem(text)
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     self.table.setItem(row, col, item)
+        self.ray.show_result(result, self._clock())
         self.show_direction(self.direction)
         self._apply_clock()
         self.status("Done")
 
     def clear_result(self):
         self.result = self.reference = None
+        self.ray.clear()
         self.heat.set_data([], 0)
         self.heat.set_reference([])
         self.table.setColumnCount(0)
@@ -689,6 +702,7 @@ class MainWindow(QWidget):
         self.direction = i
         for n, k in enumerate(self.dir_keys):
             k.set_state(active=n == i)
+        self.ray.set_direction(i)
         if self.result:
             self.heat.set_data(self.result["points"][i], link.MODES[self.result["cfg"]["mode"]][1])
         self._apply_reference()
@@ -718,6 +732,8 @@ class MainWindow(QWidget):
         if self.worker and self.worker.isRunning():
             return
         self.map.end_pick()
+        self.ray.stop()
+        band, hour = self.ray.band.currentData(), self.ray.hour
         cfg, result = self.cfg(), self.result
         designs = [(d.result, d._designed) for d in self.designers]
         names = [t.name for t in THEMES]
@@ -732,6 +748,8 @@ class MainWindow(QWidget):
                 d.inputs.set_progress(1.0, "Done.")
         if result:
             self.show_result(result)
+            self.ray.band.setCurrentIndex(max(0, self.ray.band.findData(band)))
+            self.ray.set_hour(hour)
         if self.conditions:
             self.show_conditions(self.conditions)
 

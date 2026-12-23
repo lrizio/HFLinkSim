@@ -27,6 +27,7 @@ class Point:
     reliability: float     # % of days in the month the required SNR is reached
     mode: str              # dominant propagation mode, "-" if none
     elevation: float | None
+    height: float | None = None      # virtual reflection height of the dominant mode, km
 
 
 def bearing(here: tuple, there: tuple, long_path: bool = False) -> float:
@@ -115,7 +116,8 @@ def predict(tx: Station, rx: Station, year: int, month: int, bands=None, mode: s
                     band, f, int(row["Hour"]), _col(row, "BMUF"),
                     _col(row, "Pr") + 30 + 10 * math.log10(gain), snr,
                     reliability(snr, req_snr, _col(row, "DuSN"), _col(row, "DlSN")),
-                    str(_col(row, "Dominant mode") or "-").replace("NONE", "-"), ele))
+                    str(_col(row, "Dominant mode") or "-").replace("NONE", "-"), ele,
+                    _col(row, "Dominant mode - Virtual height") or None))
     return points
 
 

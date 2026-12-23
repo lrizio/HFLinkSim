@@ -39,6 +39,14 @@ this computer's time, or UTC. The zone comes from the station position (`pip ins
 without it, whole hours from the longitude) and daylight saving is taken for the middle of the chosen month.
 The command line and the link files stay in UTC.
 
+## Ray path
+
+RAY PATH traces the predicted path between the stations on a 3D globe, with a side view underneath. Choose the
+direction, band (or the best band) and time of day; PLAY steps through the day. Drag to turn and tilt, wheel to
+zoom, double-click to reset. Hops, layer, take-off angle and reflection height are P.533's dominant mode; the
+curve between them is illustrative and heights are exaggerated. A dashed ray means the link is unlikely at that
+hour, or (on paths over about 7000 km) that P.533 gives no single mode and a typical geometry is drawn.
+
 ## Designing the antennas
 
 ANTENNA A and ANTENNA B (or DESIGN ANTENNA in a station panel) are AntennaCalc itself, running inside
