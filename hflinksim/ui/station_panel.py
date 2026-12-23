@@ -115,8 +115,6 @@ class StationPanel(Fieldset):
         text = f"Antenna: {d.antenna_summary()}" + (f"\n{problem}" if problem else "")
         if text != self.summary.text():
             self.summary.setText(text)
-        self.design_btn.setEnabled(not shared)
-        self.load_btn.setEnabled(not shared)
 
     def _shared_changed(self, shared: bool):
         if not shared and not self.own_antenna:          # start from station A's antenna
@@ -137,6 +135,7 @@ class StationPanel(Fieldset):
     def load_antcalc(self, path):
         self.designer.load(json.loads(Path(path).read_text(encoding="utf-8")))
         self.own_antenna = True
+        self.same.setChecked(False)          # station B: a loaded design is its own antenna
         self.refresh()
 
     # ---- link-file format -------------------------------------------------------------------

@@ -84,6 +84,22 @@ class Window(unittest.TestCase):
         self.assertEqual(self.win.designers[1].inputs.height.value(), 18)
         self.assertEqual(self.win.designers[0].inputs.height.value(), 10)
 
+    def test_station_b_antenna_buttons_work_while_shared(self):
+        b = self.win.panel_b
+        self.assertTrue(b.same.isChecked())
+        self.assertTrue(b.design_btn.isEnabled() and b.load_btn.isEnabled())
+        b.design_btn.click()
+        self.assertEqual(self.win.page, 2)
+        self.win.show_page(0)
+        with tempfile.TemporaryDirectory() as folder:
+            data = self.win.designers[0].snapshot()
+            data["state"]["height"] = 17
+            Path(folder, "b.antcalc").write_text(json.dumps(data), encoding="utf-8")
+            b.load_antcalc(Path(folder, "b.antcalc"))
+        self.assertFalse(b.same.isChecked())
+        self.assertEqual(self.win.designers[1].inputs.height.value(), 17)
+        self.assertEqual(self.win.designers[0].inputs.height.value(), 10)
+
     def test_designer_changes_reach_the_link_without_any_file(self):
         self.win.calculate()
         wait(self.win.worker)
