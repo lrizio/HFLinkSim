@@ -46,6 +46,9 @@ direction, band (or the best band) and time of day; PLAY steps through the day. 
 zoom, double-click to reset. Hops, layer, take-off angle and reflection height are P.533's dominant mode; the
 curve between them is illustrative and heights are exaggerated. A dashed ray means the link is unlikely at that
 hour, or (on paths over about 7000 km) that P.533 gives no single mode and a typical geometry is drawn.
+The ray fades as it travels, ending at a level set by the predicted received signal (how it dims along the
+way is illustrative). Each station is labelled with the signal it receives from the other, in dBm and
+S-units.
 
 ## Designing the antennas
 

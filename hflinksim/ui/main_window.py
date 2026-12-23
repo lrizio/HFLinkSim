@@ -25,7 +25,7 @@ from .station_panel import StationPanel, combo, select
 from .theme import THEMES, is_light, px, set_scale, stylesheet, theme_by_name
 from .widgets import DeckButton, Fieldset, LedLabel
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 _EDGE = 5
 ALL_BANDS = [b for b in link.BANDS]
 EXAMPLE = APP_DIR / "examples" / "melbourne_perth.json"

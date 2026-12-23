@@ -5,7 +5,7 @@ import unittest
 from test_ui import MainWindow, app, wait
 
 from hflinksim.link import EARTH_KM, Point
-from hflinksim.ui.raypath import Route, Trace, parse_mode, ray_shape
+from hflinksim.ui.raypath import Route, Trace, parse_mode, ray_shape, strength
 
 
 def point(mode, reliability=80.0, height=None):
@@ -26,6 +26,15 @@ class Geometry(unittest.TestCase):
         self.assertLess(shape[len(shape) // 2 - 1][1], 1)          # ground reflection between the hops
         self.assertTrue(230 < max(h for _, h in shape) <= 300)     # turns over just below it
         self.assertTrue(all(b >= a - 1e-9 for (a, _), (b, _) in zip(shape, shape[1:])))   # always forwards
+
+    def test_ray_fades_from_the_transmitter_to_the_received_level(self):
+        shape = ray_shape(3000 / EARTH_KM, 2, 300)
+        for listed in (shape, shape[::-1]):                        # either direction
+            strong, weak = strength(listed, -73), strength(listed, -121)
+            self.assertAlmostEqual(strong[0], 1)
+            self.assertTrue(all(b <= a + 1e-9 for a, b in zip(weak, weak[1:])))
+            self.assertLess(weak[-1], strong[-1])
+            self.assertAlmostEqual(weak[-1], 0.12)
 
     def test_long_path_goes_the_other_way(self):
         short, long = Route((0, 0), (0, 90)), Route((0, 0), (0, 90), True)
@@ -61,7 +70,12 @@ class Page(unittest.TestCase):
             ray.band.setCurrentIndex(ray.band.findData("20m"))
             self.assertEqual(ray.trace.point.band, "20m")
             self.assertGreater(ray.trace.height, 80)
+            points = win.result["points"]
+            at = lambda d: next(p.signal_dbm for p in points[d] if p.band == "20m" and p.hour == ray.hour)
+            self.assertIn(f"{at(1):.0f} dBm", ray.levels[0])          # A hears B
+            self.assertIn(f"{at(0):.0f} dBm", ray.levels[1])          # B hears A
             win.show_direction(1)
+            self.assertIn(f"{at(1):.0f} dBm", ray.levels[0])          # unchanged by the direction shown
             self.assertIn(f"{win.result['names'][1]} →", ray.heading())
             hour = ray.hour
             win.next_theme()

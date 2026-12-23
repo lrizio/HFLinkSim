@@ -82,6 +82,43 @@ def ray_shape(angle: float, hops: int, height_km: float, per_hop: int = 60):
     return [(k * 2 * half + a, max(0.0, h)) for k in range(hops) for a, h in one]
 
 
+D_LOW, D_HIGH = 60.0, 90.0   # km, the absorbing D region
+S1_DBM, S9_DBM = -121.0, -73.0
+RUN = 3                      # points per piece of ray; each piece has its own brightness
+
+
+def strength(shape, signal_dbm: float) -> np.ndarray:
+    """Brightness (1 = as transmitted) at each point of `shape`, listed from the transmitter.
+
+    It ends at a level set by the predicted received signal. P.533 gives no loss along the way, so the
+    fall is illustrative: part with distance, part in the D region, part at each ground reflection."""
+    a = np.array([x for x, _ in shape])
+    h = np.array([x for _, x in shape])
+    travelled = np.abs(a - a[0]) / max(abs(a[-1] - a[0]), 1e-12)
+    d = np.concatenate([[0.0], np.cumsum(np.abs(np.diff(np.clip(h, D_LOW, D_HIGH))))])
+    d = d / d[-1] if d[-1] else travelled
+    hops = max(1, int(np.sum((h[1:-1] <= 0) & (h[2:] > 0))) + 1)
+    bounces = np.minimum(np.floor(travelled * hops + 1e-6), hops - 1) / max(hops - 1, 1)
+    lost = 0.45 * travelled + 0.4 * d + 0.15 * (bounces if hops > 1 else travelled)
+    end = 0.12 + 0.55 * min(1.0, max(0.0, (signal_dbm - S1_DBM) / (S9_DBM - S1_DBM)))
+    return 1.0 - (1.0 - end) * lost
+
+
+def pieces(shown: int, level: np.ndarray, dashed: bool):
+    """(first point, end point, brightness) of each piece of ray to draw."""
+    for n, i in enumerate(range(0, shown - 1, RUN)):
+        if dashed and n % 2:
+            continue
+        j = min(i + RUN + 1, shown)
+        yield i, j, float(level[i:j].mean())
+
+
+def faded(colour: QColor, alpha: float) -> QColor:
+    c = QColor(colour)
+    c.setAlpha(int(255 * min(1.0, max(0.0, alpha))))
+    return c
+
+
 class Trace:
     """What to draw for one predicted point."""
 
@@ -114,6 +151,13 @@ class Trace:
         if self.weak and self.hops:
             out.append("Link unlikely at this hour (ray drawn dashed)")
         return out
+
+
+def level_text(point) -> str:
+    """The received signal of a predicted point, for the label at the receiving station."""
+    if point is None:
+        return ""
+    return f"receives {point.signal_dbm:.0f} dBm ({s_units(point.signal_dbm)})"
 
 
 def best_point(points, hour: int):
@@ -266,29 +310,34 @@ class Globe(QWidget):
 
         if trace.hops:
             shape = ray_shape(route.angle, trace.hops, trace.height)
-            points = [raised(a, h) for a, h in shape]
             if o.direction:
-                points.reverse()
+                shape_tx = shape[::-1]
+            else:
+                shape_tx = shape
+            points = [raised(a, h) for a, h in shape_tx]
+            level = strength(shape_tx, trace.point.signal_dbm)
             for k in range(trace.hops):                        # drop lines under each reflection
                 a = (k + 0.5) * route.angle / trace.hops
                 top = max(h for x, h in shape if abs(x - a) < route.angle / trace.hops / 4)
                 draw([route.at(a), raised(a, top)], QPen(QColor(230, 237, 243, 55), 1))
             shown = max(2, int(len(points) * o.progress))
-            glow = QColor(trace.colour)
-            glow.setAlpha(60)
             dashed = trace.weak or trace.illustrative
-            style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
-            draw(points[:shown], QPen(glow, px(9), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            draw(points[:shown], QPen(trace.colour, px(2.4), style, Qt.PenCapStyle.RoundCap))
+            for i, j, a in pieces(shown, level, False):
+                draw(points[i:j], QPen(faded(trace.colour, 0.24 * a * a), px(4 + 6 * a), Qt.PenStyle.SolidLine,
+                                       Qt.PenCapStyle.FlatCap))
+            for i, j, a in pieces(shown, level, dashed):
+                draw(points[i:j], QPen(faded(trace.colour, a), px(1.4 + 1.4 * a), Qt.PenStyle.SolidLine,
+                                       Qt.PenCapStyle.FlatCap))
             if o.progress < 1:
                 head, visible = screen(points[shown - 1])
                 if visible:
                     p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(255, 236, 180))
+                    p.setBrush(faded(QColor(255, 236, 180), level[shown - 1]))
                     p.drawEllipse(head, px(5), px(5))
 
         p.setFont(font(px(12.5), bold=True))
-        for (name, colour), angle, tag in zip(zip(o.names, (A_COLOUR, B_COLOUR)), (0, route.angle), "AB"):
+        for (name, colour), angle, tag, level in zip(zip(o.names, (A_COLOUR, B_COLOUR)), (0, route.angle), "AB",
+                                                     o.levels):
             at, visible = screen(route.at(angle))
             if not visible:
                 continue
@@ -301,6 +350,11 @@ class Globe(QWidget):
             x = max(px(6), min(self.width() - width - px(6), x))
             p.setPen(TEXT)
             p.drawText(QPointF(x, at.y() + px(18)), text)
+            wide = p.fontMetrics().horizontalAdvance(level)
+            x = at.x() - wide - px(10) if tag == "A" else at.x() + px(10)
+            x = max(px(6), min(self.width() - wide - px(6), x))
+            p.setPen(colour)
+            p.drawText(QPointF(x, at.y() + px(35)), level)
         self._card(p, o)
 
     def _card(self, p, o):
@@ -322,7 +376,7 @@ class Globe(QWidget):
         p.setPen(DIM)
         p.setFont(font(px(11)))
         p.drawText(QRectF(0, self.height() - px(20), self.width() - px(10), px(16)), Qt.AlignmentFlag.AlignRight,
-                   "heights exaggerated  ·  drag turns and tilts  ·  wheel zooms  ·  double-click resets")
+                   "ray fades as the signal weakens  ·  heights exaggerated  ·  drag turns and tilts  ·  wheel zooms  ·  double-click resets")
 
 
 # ---- the side view --------------------------------------------------------------------------------
@@ -377,19 +431,22 @@ class Profile(QWidget):
             p.drawText(QPointF(px(8), xy(0, alt).y() + px(4)), f"{name} {alt:.0f}")
         if trace.hops:
             shape = ray_shape(route.angle, trace.hops, trace.height)
-            points = [xy(a, h) for a, h in shape]
             if o.direction:
-                points.reverse()
+                shape = shape[::-1]
+            points = [xy(a, h) for a, h in shape]
+            level = strength(shape, trace.point.signal_dbm)
             shown = max(2, int(len(points) * o.progress))
-            path = QPainterPath(points[0])
-            for q in points[1:shown]:
-                path.lineTo(q)
-            style = Qt.PenStyle.DashLine if trace.weak or trace.illustrative else Qt.PenStyle.SolidLine
-            p.setPen(QPen(trace.colour, px(2.2), style))
-            p.drawPath(path)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for i, j, a in pieces(shown, level, trace.weak or trace.illustrative):
+                path = QPainterPath(points[i])
+                for q in points[i + 1:j]:
+                    path.lineTo(q)
+                p.setPen(QPen(faded(trace.colour, a), px(1.3 + 1.3 * a), Qt.PenStyle.SolidLine,
+                              Qt.PenCapStyle.FlatCap))
+                p.drawPath(path)
             if o.progress < 1:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(255, 236, 180))
+                p.setBrush(faded(QColor(255, 236, 180), level[shown - 1]))
                 p.drawEllipse(points[shown - 1], px(4), px(4))
         for angle, colour, name in ((0, A_COLOUR, f"A  {o.names[0]}"), (route.angle, B_COLOUR, f"B  {o.names[1]}")):
             p.setPen(Qt.PenStyle.NoPen)
@@ -398,6 +455,12 @@ class Profile(QWidget):
             p.setPen(TEXT)
             p.drawText(QRectF(left - px(20) if angle == 0 else right - px(300), self.height() - px(20), px(320),
                               px(16)), Qt.AlignmentFlag.AlignLeft if angle == 0 else Qt.AlignmentFlag.AlignRight, name)
+        p.setFont(font(px(11.5), bold=True))
+        for level, colour, x, side in ((o.levels[0], A_COLOUR, px(8), Qt.AlignmentFlag.AlignLeft),
+                                       (o.levels[1], B_COLOUR, self.width() - px(328), Qt.AlignmentFlag.AlignRight)):
+            p.setPen(colour)
+            p.drawText(QRectF(x, px(4), px(320), px(18)), side, level)
+        p.setFont(font(px(11), bold=True))
         hop = f"  ·  {trace.hops} × {route.km / trace.hops:,.0f} km" if trace.hops else ""
         p.setPen(DIM)
         p.drawText(QRectF(0, self.height() - px(20), self.width(), px(16)), Qt.AlignmentFlag.AlignHCenter,
@@ -416,6 +479,7 @@ class RayPathPage(QWidget):
         self.clock = UTC
         self.direction, self.hour, self.month = 0, 9, 1
         self.names = ("A", "B")
+        self.levels = ("", "")          # what A and B each receive from the other
         self.progress = 1.0
 
         v = QVBoxLayout(self)
@@ -535,6 +599,10 @@ class RayPathPage(QWidget):
         if point is None:
             return
         self.trace = Trace(point, self.route.km)
+        other = next((p for p in self.result["points"][1 - self.direction]
+                      if p.band == point.band and p.hour == self.hour), None)
+        received = (other, point) if self.direction == 0 else (point, other)      # at A, at B
+        self.levels = tuple(level_text(p) for p in received)
         self.time_label.setText(self.time_text())
         self.replay()
 
